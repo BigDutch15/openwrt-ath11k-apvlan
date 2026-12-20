@@ -130,7 +130,8 @@ On a Linksys MX4200 v1 running OpenWrt 25.12.6 (firmware
 If you build complete OpenWrt images instead, the same patch is on the
 [`ath11k-apvlan-25.12.6`](https://github.com/BigDutch15/openwrt/tree/ath11k-apvlan-25.12.6)
 branch of a fork of `openwrt/openwrt`, at
-`package/kernel/mac80211/patches/ath11k/`, on top of the `v25.12.6` tag.
+`package/kernel/mac80211/patches/ath11k/`, one commit on top of the OpenWrt
+v25.12.6 release commit (`64900e7`).
 
 ## Caveats
 
