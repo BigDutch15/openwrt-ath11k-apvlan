@@ -106,6 +106,34 @@ reboot
 local key, not the OpenWrt release key. After the reboot, `iw list` should
 show `AP/VLAN` under "Supported interface modes".
 
+## Required: multicast-to-unicast
+
+With the patch alone, clients on a per-VLAN interface get unicast traffic
+but **never receive broadcast or multicast** sent to them: no ARP requests
+from the gateway, no mDNS/SSDP discovery. Outbound traffic still works, so
+the fault is easy to miss (DHCP works too, because the server answers with
+unicast). The frames reach the driver (the AP/VLAN interface's `tx_packets`
+counts them, with no drops) but the client can't receive them, so the
+software group-key path doesn't work, at least on this firmware.
+
+The workaround is to have mac80211 send each broadcast/multicast frame as a
+separate unicast copy to every client, which uses the client's own
+(pairwise) key. On every `wifi-iface` that uses dynamic VLANs:
+
+```sh
+uci set wireless.<iface>.multicast_to_unicast_all='1'
+uci commit wireless && wifi reload
+```
+
+This writes `multicast_to_unicast=1` to the generated hostapd config. It
+costs a little airtime per client, which is negligible on a home network.
+The radio restarts, so clients reconnect (and DFS channels wait for their
+radar check again).
+
+To check: from the gateway, delete a wireless client's ARP entry
+(`ip neigh flush <client-ip>`) and ping it. Without the option the entry
+stays `INCOMPLETE`/`FAILED`; with it, it resolves at once.
+
 ## Rollback
 
 ```sh
@@ -122,8 +150,14 @@ On a Linksys MX4200 v1 running OpenWrt 25.12.6 (firmware
 - after installing, only `ath11k.ko` and `mac80211.ko` differ from stock (the
   other four modules are byte-identical, as expected from a reproducible
   build); both radios list `AP/VLAN` and the firmware loads normally;
-- not yet tested: clients on per-passphrase VLANs, and multicast/broadcast
-  on those VLANs.
+- with per-passphrase VLANs (`dynamic_vlan 2`, one `wifi-vlan` per VLAN,
+  wildcard and per-MAC `wifi-station`s) on 2.4 GHz and 5 GHz, hostapd creates
+  the AP/VLAN interfaces, clients authenticate with each password and land on
+  the right VLAN, DHCP works, and unicast traffic flows; no driver errors;
+- broadcast/multicast to those clients does **not** work with the patch alone;
+  with `multicast_to_unicast_all` it does (see above). Verified with an
+  awake phone: after flushing its ARP entry on the gateway, broadcast ARP went
+  unanswered 4/4 times before, and resolved 4/4 times after.
 
 ## Full OpenWrt builds
 
@@ -138,8 +172,9 @@ v25.12.6 release commit (`64900e7`).
 - Installing local packages pins them by hash in `/etc/apk/world`, so a
   plain `apk upgrade` should leave them alone. A firmware upgrade (`owut`,
   sysupgrade) brings back the stock modules: rebuild for each new release.
-- The patch changes how group traffic is encrypted. Test multicast and
-  broadcast (DHCP, mDNS, SSDP) on every VLAN before relying on it.
+- The patch's software group-key path doesn't deliver broadcast/multicast
+  here; enable `multicast_to_unicast_all` (above), and test broadcast and
+  multicast on every VLAN before relying on it.
 - Unmerged, lightly reviewed kernel code. Use at your own risk.
 
 ## License
